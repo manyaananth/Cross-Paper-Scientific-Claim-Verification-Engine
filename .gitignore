@@ -1,0 +1,27 @@
+# Virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Data & large artifacts
+data/raw/
+data/processed/*.npy
+models/
+checkpoints/
+runs/**
+!runs/.gitkeep
+logs/*.log
+
+# Model weights & env secrets
+*.pt
+*.pth
+*.bin
+*.safetensors
+.env
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
