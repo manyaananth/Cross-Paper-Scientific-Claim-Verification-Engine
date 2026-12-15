@@ -284,7 +284,12 @@ def save_json(path: str | Path, obj: Any) -> Path:
     return out_path
 
 
-def bench(fn: Callable[[], Any], warmup: int = 1, runs: int = 3) -> dict[str, Any]:
+def bench(
+    fn: Callable[[], Any],
+    warmup: int = 1,
+    runs: int = 3,
+    use_cuda: bool | None = None,
+) -> dict[str, Any]:
     """Run warm-up iterations then time `runs` executions of `fn` using CudaTimer."""
     for _ in range(warmup):
         fn()
@@ -292,7 +297,7 @@ def bench(fn: Callable[[], Any], warmup: int = 1, runs: int = 3) -> dict[str, An
     reset_peak()
     runs_ms: list[float] = []
     for _ in range(runs):
-        with CudaTimer() as timer:
+        with CudaTimer(use_cuda=use_cuda) as timer:
             fn()
         runs_ms.append(timer.ms)
 
