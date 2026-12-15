@@ -1,8 +1,17 @@
-"""Shared data schemas for corpus documents, claims, and benchmark outputs."""
+"""Shared data schemas and YAML config loader."""
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+from pathlib import Path
+from typing import Any, Literal, TypedDict
+
+import yaml
+
+
+def load_config(path: str | Path = "configs/default.yaml") -> dict[str, Any]:
+    """Load the project YAML configuration file."""
+    with Path(path).open("r", encoding="utf-8") as f:
+        return dict(yaml.safe_load(f))
 
 
 ClaimLabel = Literal["SUPPORT", "REFUTE", "NOINFO"]
