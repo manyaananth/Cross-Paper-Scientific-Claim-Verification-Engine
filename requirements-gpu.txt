@@ -1,0 +1,5 @@
+# GPU-only dependencies for Linux lab machine / Kaggle (skip on Windows CPU laptop).
+# If faiss-gpu-cu12 fails on Python/CUDA mismatch, try conda-forge or use the torch fallback.
+faiss-gpu-cu12
+# For Days 3-4 QLoRA training (Linux/CUDA):
+bitsandbytes
