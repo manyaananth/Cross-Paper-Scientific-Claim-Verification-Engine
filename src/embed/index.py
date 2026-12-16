@@ -8,6 +8,8 @@ from typing import Protocol
 import numpy as np
 import torch
 
+from src.common.device import get_device
+
 logger = logging.getLogger(__name__)
 
 
@@ -93,10 +95,7 @@ class TorchIndex:
     backend_name = "torch"
 
     def __init__(self, emb: np.ndarray, device: str | None = None) -> None:
-        if device is None:
-            self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        else:
-            self.device = torch.device(device)
+        self.device = get_device(device or "auto")
         vectors = np.ascontiguousarray(emb, dtype=np.float32)
         self.ntotal = vectors.shape[0]
         self._emb_t = torch.from_numpy(vectors).to(self.device).T.contiguous()

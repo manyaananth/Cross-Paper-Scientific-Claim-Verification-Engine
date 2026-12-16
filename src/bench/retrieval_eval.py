@@ -9,11 +9,11 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from src.common.config import load_config
 from src.common.gpu_metrics import save_json
-from src.common.schemas import load_config
 from src.common.seed import set_seed
 from src.data.load_scifact import load_claims, load_corpus
-from src.embed.embedder import Embedder
+from src.embed.embedder import Embedder, load_embeddings_with_meta
 from src.embed.index import VectorIndex
 
 
@@ -53,16 +53,17 @@ def compute_retrieval_metrics(
 
 def evaluate_retrieval(
     cfg_path: str | Path = "configs/default.yaml",
+    profile: str | None = None,
     corpus_emb_path: str | Path | None = None,
     corpus_ids_path: str | Path | None = None,
-    out_path: str | Path = "results/retrieval_metrics.json",
+    out_path: str | Path | None = None,
     backend: str | None = None,
     device: str = "auto",
     dtype: str | None = None,
     batch_size: int | None = None,
 ) -> dict[str, Any]:
     """Evaluate dense retrieval on dev claims that have gold evidence and save metrics JSON."""
-    cfg = load_config(cfg_path)
+    cfg = load_config(cfg_path, profile=profile)
     set_seed(int(cfg.get("seed", 42)))
 
     emb_cfg = cfg["embedding"]
@@ -71,8 +72,12 @@ def evaluate_retrieval(
 
     emb_file = Path(corpus_emb_path or paths_cfg["corpus_emb"])
     ids_file = Path(corpus_ids_path or paths_cfg["corpus_ids"])
+    resolved_out = Path(out_path or paths_cfg["retrieval_metrics"])
 
-    corpus_emb = np.load(emb_file)
+    corpus_emb, _ = load_embeddings_with_meta(
+        emb_file,
+        expected_model_id=emb_cfg["model_id"],
+    )
     corpus_ids: list[int] = json.loads(ids_file.read_text(encoding="utf-8"))
     if len(corpus_ids) != len(corpus_emb):
         raise ValueError(
@@ -116,13 +121,14 @@ def evaluate_retrieval(
     metrics = compute_retrieval_metrics(retrieved_doc_ids, gold_doc_ids_list)
     result = {
         **metrics,
+        "profile": cfg["profile"],
         "n_claims_evaluated": len(eval_claims),
         "n_excluded_no_evidence": n_excluded,
         "backend": index.backend_name,
         "model_id": emb_cfg["model_id"],
     }
 
-    save_json(out_path, result)
+    save_json(resolved_out, result)
 
     print(
         f"Evaluated {len(eval_claims)} dev claims (excluded {n_excluded} with no evidence) "
@@ -154,9 +160,10 @@ def evaluate_retrieval(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate dense retrieval on SciFact dev claims.")
     parser.add_argument("--config", default="configs/default.yaml")
+    parser.add_argument("--profile", default=None)
     parser.add_argument("--corpus-emb", default=None)
     parser.add_argument("--corpus-ids", default=None)
-    parser.add_argument("--out", default="results/retrieval_metrics.json")
+    parser.add_argument("--out", default=None)
     parser.add_argument("--backend", default=None)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--dtype", default=None)
@@ -165,6 +172,7 @@ def main() -> None:
 
     evaluate_retrieval(
         cfg_path=args.config,
+        profile=args.profile,
         corpus_emb_path=args.corpus_emb,
         corpus_ids_path=args.corpus_ids,
         out_path=args.out,

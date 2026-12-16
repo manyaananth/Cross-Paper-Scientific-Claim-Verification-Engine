@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from src.common.device import get_device
 from src.common.gpu_metrics import (
     CudaTimer,
     NvmlSampler,
@@ -86,3 +87,9 @@ def test_bench_helper() -> None:
     assert res["mean_ms"] > 0.0
     assert len(res["runs_ms"]) == 3
     assert res["peak_vram_gb"] >= 0.0
+
+
+def test_get_device_helper() -> None:
+    dev = get_device()
+    assert dev.type in {"cpu", "cuda"}
+    assert get_device("cpu").type == "cpu"

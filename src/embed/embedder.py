@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any, Sequence
@@ -13,20 +14,13 @@ import torch.nn.functional as F
 from tqdm import tqdm
 from transformers import AutoModel, AutoTokenizer
 
-from src.common.schemas import CorpusDoc, load_config
+from src.common.config import load_config
+from src.common.device import get_device
+from src.common.schemas import CorpusDoc
 from src.common.seed import set_seed
 from src.data.load_scifact import load_corpus
 
 DEFAULT_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
-
-
-def resolve_device(device: str = "auto") -> torch.device:
-    """Resolve 'auto'/'cuda'/'cpu' into a torch.device without failing on CPU-only hosts."""
-    if device == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if device.startswith("cuda") and not torch.cuda.is_available():
-        raise RuntimeError("CUDA device requested, but torch.cuda.is_available() is False.")
-    return torch.device(device)
 
 
 def resolve_dtype(dtype: str | torch.dtype, device: torch.device) -> torch.dtype:
@@ -59,7 +53,7 @@ class Embedder:
         local_files_only: bool = False,
     ) -> None:
         self.model_id = model_id
-        self.device = resolve_device(device)
+        self.device = get_device(device)
         self.torch_dtype = resolve_dtype(dtype, self.device)
         self.query_prefix = query_prefix
 
@@ -134,17 +128,58 @@ class Embedder:
         return out
 
 
+def meta_path_for(emb_path: str | Path) -> Path:
+    """Return the canonical .meta.json sidecar path for a corpus embedding .npy file."""
+    return Path(emb_path).with_suffix(".meta.json")
+
+
+def load_embeddings_with_meta(
+    emb_path: str | Path,
+    expected_model_id: str,
+    expected_dim: int | None = None,
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """Load corpus embeddings and refuse if sidecar metadata differs from active model/dim."""
+    emb_file = Path(emb_path)
+    meta_file = meta_path_for(emb_file)
+    if not meta_file.exists():
+        raise FileNotFoundError(
+            f"Missing embedding metadata sidecar {meta_file}. Re-run embedder to generate it."
+        )
+
+    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    actual_model = meta.get("model_id")
+    if actual_model != expected_model_id:
+        raise ValueError(
+            f"Embedding model mismatch for {emb_file}: "
+            f"expected model_id={expected_model_id!r}, found {actual_model!r}"
+        )
+
+    emb = np.load(emb_file)
+    if emb.ndim != 2:
+        raise ValueError(f"Expected 2D embedding matrix in {emb_file}, got shape {emb.shape}")
+    if int(meta.get("dim", -1)) != emb.shape[1]:
+        raise ValueError(
+            f"Embedding dim mismatch for {emb_file}: "
+            f"meta dim={meta.get('dim')} vs array shape {emb.shape}"
+        )
+    if expected_dim is not None and emb.shape[1] != expected_dim:
+        raise ValueError(
+            f"Expected embedding dim {expected_dim}, got {emb.shape[1]} in {emb_file}"
+        )
+    return emb, meta
+
+
 def embed_corpus_to_disk(
     corpus: Sequence[CorpusDoc],
-    out_path: str | Path = "data/processed/corpus_emb.npy",
-    ids_path: str | Path = "data/processed/corpus_ids.json",
+    out_path: str | Path = "data/processed/laptop/corpus_emb.npy",
+    ids_path: str | Path | None = None,
     embedder: Embedder | None = None,
-    batch_size: int = 128,
-    max_length: int = 512,
+    batch_size: int = 16,
+    max_length: int = 256,
     cfg: dict[str, Any] | None = None,
     show_progress: bool = True,
 ) -> tuple[np.ndarray, list[int]]:
-    """Embed corpus documents (no query prefix) and save .npy embeddings + row-to-doc_id JSON."""
+    """Embed corpus documents (no prefix) and save .npy, .meta.json, and corpus_ids.json."""
     if cfg is None:
         cfg = load_config()
     if embedder is None:
@@ -167,17 +202,28 @@ def embed_corpus_to_disk(
     )
 
     emb_file = Path(out_path)
-    ids_file = Path(ids_path)
+    ids_file = Path(ids_path) if ids_path is not None else emb_file.parent / "corpus_ids.json"
+    meta_file = meta_path_for(emb_file)
     emb_file.parent.mkdir(parents=True, exist_ok=True)
     ids_file.parent.mkdir(parents=True, exist_ok=True)
 
     np.save(emb_file, emb)
     ids_file.write_text(json.dumps(doc_ids, indent=2), encoding="utf-8")
+    meta = {
+        "model_id": embedder.model_id,
+        "dim": int(emb.shape[1]),
+        "dtype": str(emb.dtype),
+        "torch_dtype": str(embedder.torch_dtype).replace("torch.", ""),
+        "max_length": int(max_length),
+        "n_docs": int(emb.shape[0]),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    meta_file.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     norms = np.linalg.norm(emb, axis=1) if len(emb) else np.array([0.0])
     print(
-        f"Saved corpus embeddings to {emb_file}: shape={emb.shape}, dtype={emb.dtype}, "
-        f"min_norm={norms.min():.6f}, max_norm={norms.max():.6f}"
+        f"Saved corpus embeddings to {emb_file} (+ {meta_file.name}): "
+        f"shape={emb.shape}, dtype={emb.dtype}, min_norm={norms.min():.6f}, max_norm={norms.max():.6f}"
     )
     return emb, doc_ids
 
@@ -185,6 +231,7 @@ def embed_corpus_to_disk(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Embed SciFact corpus with BGE.")
     parser.add_argument("--config", default="configs/default.yaml")
+    parser.add_argument("--profile", default=None)
     parser.add_argument("--out", default=None)
     parser.add_argument("--ids", default=None)
     parser.add_argument("--device", default="auto")
@@ -194,15 +241,21 @@ def main() -> None:
     parser.add_argument("--subset", type=int, default=None)
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, profile=args.profile)
     set_seed(int(cfg.get("seed", 42)))
 
     emb_cfg = cfg["embedding"]
     paths_cfg = cfg["paths"]
+    subset = args.subset if args.subset is not None else cfg["active_profile"].get("corpus_subset")
 
     corpus = load_corpus()
-    if args.subset is not None:
-        corpus = corpus[: args.subset]
+    if subset is not None:
+        corpus = corpus[: int(subset)]
+
+    out_path = args.out or paths_cfg["corpus_emb"]
+    ids_path = args.ids or (
+        str(Path(args.out).parent / "corpus_ids.json") if args.out else paths_cfg["corpus_ids"]
+    )
 
     embedder = Embedder(
         model_id=emb_cfg["model_id"],
@@ -212,8 +265,8 @@ def main() -> None:
     )
     embed_corpus_to_disk(
         corpus=corpus,
-        out_path=args.out or paths_cfg["corpus_emb"],
-        ids_path=args.ids or paths_cfg["corpus_ids"],
+        out_path=out_path,
+        ids_path=ids_path,
         embedder=embedder,
         batch_size=args.batch_size or int(emb_cfg["batch_size"]),
         max_length=args.max_length or int(emb_cfg["max_length"]),

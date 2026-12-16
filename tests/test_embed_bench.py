@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import torch
+
 from src.bench.embed_bench import _plot_batch_sweep_chart, run_benchmark
 
 
@@ -14,6 +16,7 @@ def test_embed_bench_cpu_subset(tmp_path: Path) -> None:
 
     res = run_benchmark(
         cfg_path="configs/default.yaml",
+        profile="laptop",
         only="cpu",
         subset=32,
         out_path=out_json,
@@ -49,3 +52,21 @@ def test_plot_batch_sweep_chart(tmp_path: Path) -> None:
     _plot_batch_sweep_chart(sweep, out_png)
     assert out_png.exists()
     assert out_png.stat().st_size > 0
+
+
+def test_embed_bench_skips_gpu_cleanly_without_cuda(tmp_path: Path, capsys) -> None:
+    if torch.cuda.is_available():
+        return
+    out_json = tmp_path / "gpu_skip.json"
+    res = run_benchmark(
+        cfg_path="configs/default.yaml",
+        profile="laptop",
+        only="gpu",
+        subset=8,
+        out_path=out_json,
+        charts_dir=tmp_path,
+    )
+    captured = capsys.readouterr().out
+    assert "SKIPPED: no CUDA" in captured
+    assert res["gpu_skipped"] is True
+    assert res["configs"] == {}

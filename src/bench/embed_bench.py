@@ -14,8 +14,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
 
+from src.common.config import load_config
 from src.common.gpu_metrics import bench, save_json
-from src.common.schemas import load_config
 from src.common.seed import set_seed
 from src.data.load_scifact import load_corpus
 from src.embed.embedder import Embedder
@@ -163,25 +163,30 @@ def _plot_batch_sweep_chart(sweep_entries: list[dict[str, Any]], out_path: Path)
 
 def run_benchmark(
     cfg_path: str | Path = "configs/default.yaml",
+    profile: str | None = None,
     only: str = "all",
     subset: int | None = None,
-    out_path: str | Path = "results/embedding_bench.json",
-    charts_dir: str | Path = "results",
+    out_path: str | Path | None = None,
+    charts_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run Benchmark A configs (A1 CPU, A2-A4 GPU), save JSON, and generate PNG charts."""
     if only not in {"all", "cpu", "gpu"}:
         raise ValueError(f"--only must be 'all', 'cpu', or 'gpu', got {only!r}")
 
-    cfg = load_config(cfg_path)
+    cfg = load_config(cfg_path, profile=profile)
     set_seed(int(cfg.get("seed", 42)))
     emb_cfg = cfg["embedding"]
+    paths_cfg = cfg["paths"]
+
+    resolved_out = Path(out_path or paths_cfg["embedding_bench"])
+    resolved_charts = Path(charts_dir or paths_cfg["results_dir"])
 
     full_corpus = load_corpus()
     full_corpus_size = len(full_corpus)
     corpus = full_corpus[:subset] if subset is not None else full_corpus
     texts = [d["text"] for d in corpus]
 
-    out_file = Path(out_path)
+    out_file = resolved_out
     existing_configs: dict[str, dict[str, Any]] = {}
     existing_sweep: list[dict[str, Any]] = []
     if out_file.exists():
@@ -194,6 +199,7 @@ def run_benchmark(
 
     configs: dict[str, dict[str, Any]] = dict(existing_configs)
     a4_sweep: list[dict[str, Any]] = list(existing_sweep)
+    gpu_skipped = False
 
     if only in {"all", "cpu"}:
         print(f"Running A1 (CPU FP32, bs=32, n={len(texts)})...")
@@ -216,65 +222,66 @@ def run_benchmark(
 
     if only in {"all", "gpu"}:
         if not torch.cuda.is_available():
-            raise RuntimeError("GPU benchmark requested, but torch.cuda.is_available() is False.")
+            gpu_skipped = True
+            print("SKIPPED: no CUDA (skipping A2, A3, A4 GPU benchmark configs)")
+        else:
+            print(f"Running A2 (GPU FP32, bs=64, n={len(texts)})...")
+            a2, emb_gpu_fp32 = _run_single_config(
+                name="A2",
+                texts=texts,
+                model_id=emb_cfg["model_id"],
+                query_prefix=emb_cfg["query_prefix"],
+                max_length=int(emb_cfg["max_length"]),
+                device="cuda",
+                dtype="float32",
+                batch_size=64,
+                warmup=1,
+                runs=3,
+                full_corpus_size=full_corpus_size,
+            )
+            configs["A2"] = a2
+            del emb_gpu_fp32
+            gc.collect()
+            torch.cuda.empty_cache()
 
-        print(f"Running A2 (GPU FP32, bs=64, n={len(texts)})...")
-        a2, emb_gpu_fp32 = _run_single_config(
-            name="A2",
-            texts=texts,
-            model_id=emb_cfg["model_id"],
-            query_prefix=emb_cfg["query_prefix"],
-            max_length=int(emb_cfg["max_length"]),
-            device="cuda",
-            dtype="float32",
-            batch_size=64,
-            warmup=1,
-            runs=3,
-            full_corpus_size=full_corpus_size,
-        )
-        configs["A2"] = a2
-        del emb_gpu_fp32
-        gc.collect()
-        torch.cuda.empty_cache()
-
-        print(f"Running A3 (GPU FP16, bs=128, n={len(texts)})...")
-        a3, emb_gpu_fp16 = _run_single_config(
-            name="A3",
-            texts=texts,
-            model_id=emb_cfg["model_id"],
-            query_prefix=emb_cfg["query_prefix"],
-            max_length=int(emb_cfg["max_length"]),
-            device="cuda",
-            dtype="float16",
-            batch_size=128,
-            warmup=1,
-            runs=3,
-            full_corpus_size=full_corpus_size,
-        )
-        configs["A3"] = a3
-
-        a4_sweep = []
-        for bs in A4_BATCH_SIZES:
-            print(f"Running A4 (GPU FP16, bs={bs}, n={len(texts)})...")
-            entry, emb_gpu_fp16 = _run_single_config(
-                name=f"A4_bs{bs}",
+            print(f"Running A3 (GPU FP16, bs=128, n={len(texts)})...")
+            a3, emb_gpu_fp16 = _run_single_config(
+                name="A3",
                 texts=texts,
                 model_id=emb_cfg["model_id"],
                 query_prefix=emb_cfg["query_prefix"],
                 max_length=int(emb_cfg["max_length"]),
                 device="cuda",
                 dtype="float16",
-                batch_size=bs,
+                batch_size=128,
                 warmup=1,
                 runs=3,
                 full_corpus_size=full_corpus_size,
-                embedder=emb_gpu_fp16,
             )
-            a4_sweep.append(entry)
+            configs["A3"] = a3
 
-        del emb_gpu_fp16
-        gc.collect()
-        torch.cuda.empty_cache()
+            a4_sweep = []
+            for bs in A4_BATCH_SIZES:
+                print(f"Running A4 (GPU FP16, bs={bs}, n={len(texts)})...")
+                entry, emb_gpu_fp16 = _run_single_config(
+                    name=f"A4_bs{bs}",
+                    texts=texts,
+                    model_id=emb_cfg["model_id"],
+                    query_prefix=emb_cfg["query_prefix"],
+                    max_length=int(emb_cfg["max_length"]),
+                    device="cuda",
+                    dtype="float16",
+                    batch_size=bs,
+                    warmup=1,
+                    runs=3,
+                    full_corpus_size=full_corpus_size,
+                    embedder=emb_gpu_fp16,
+                )
+                a4_sweep.append(entry)
+
+            del emb_gpu_fp16
+            gc.collect()
+            torch.cuda.empty_cache()
 
     derived: dict[str, Any] = {}
     if "A1" in configs and "A3" in configs and configs["A3"]["mean_s"] > 0:
@@ -285,17 +292,18 @@ def run_benchmark(
         derived["speedup_a2_over_a3"] = configs["A2"]["mean_s"] / configs["A3"]["mean_s"]
 
     result = {
+        "profile": cfg["profile"],
         "model_id": emb_cfg["model_id"],
         "max_length": int(emb_cfg["max_length"]),
+        "gpu_skipped": gpu_skipped,
         "configs": configs,
         "a4_sweep": a4_sweep,
         "derived": derived,
     }
     save_json(out_file, result)
 
-    charts_path = Path(charts_dir)
-    _plot_speedup_chart(configs, charts_path / "embed_speedup.png")
-    _plot_batch_sweep_chart(a4_sweep, charts_path / "embed_batch_sweep.png")
+    _plot_speedup_chart(configs, resolved_charts / "embed_speedup.png")
+    _plot_batch_sweep_chart(a4_sweep, resolved_charts / "embed_batch_sweep.png")
 
     print(f"Saved Benchmark A JSON to {out_file}")
     if derived:
@@ -306,14 +314,16 @@ def run_benchmark(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark A: CPU vs GPU BGE embedding.")
     parser.add_argument("--config", default="configs/default.yaml")
+    parser.add_argument("--profile", default=None)
     parser.add_argument("--only", choices=["all", "cpu", "gpu"], default="all")
     parser.add_argument("--subset", type=int, default=None)
-    parser.add_argument("--out", default="results/embedding_bench.json")
-    parser.add_argument("--charts-dir", default="results")
+    parser.add_argument("--out", default=None)
+    parser.add_argument("--charts-dir", default=None)
     args = parser.parse_args()
 
     run_benchmark(
         cfg_path=args.config,
+        profile=args.profile,
         only=args.only,
         subset=args.subset,
         out_path=args.out,

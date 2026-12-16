@@ -1,17 +1,12 @@
-"""Shared data schemas and YAML config loader."""
+"""Shared data schemas and config re-export."""
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Literal, TypedDict
 
-import yaml
+from src.common.config import load_config
 
-
-def load_config(path: str | Path = "configs/default.yaml") -> dict[str, Any]:
-    """Load the project YAML configuration file."""
-    with Path(path).open("r", encoding="utf-8") as f:
-        return dict(yaml.safe_load(f))
+__all__ = ["ClaimLabel", "ClaimRecord", "CorpusDoc", "GoldEvidence", "load_config"]
 
 
 ClaimLabel = Literal["SUPPORT", "REFUTE", "NOINFO"]

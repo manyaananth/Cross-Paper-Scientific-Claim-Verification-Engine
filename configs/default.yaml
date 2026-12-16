@@ -1,13 +1,33 @@
 seed: 42
+profile: laptop       # switch to 'gpu' at college: python -m ... --profile gpu
+
+profiles:
+  laptop:
+    embedding_model: BAAI/bge-small-en-v1.5   # 33M params, 384-dim, fast on CPU
+    embedding_dtype: float32
+    batch_size: 16
+    max_length: 256
+    llm_model: Qwen/Qwen2.5-0.5B-Instruct     # ~1 GB, runs on CPU
+    llm_quant: none
+    clf_max_length: 256
+    clf_epochs: 1
+    corpus_subset: null
+    tau: 0.72
+  gpu:
+    embedding_model: BAAI/bge-base-en-v1.5    # 768-dim, final model
+    embedding_dtype: float16
+    batch_size: 128
+    max_length: 512
+    llm_model: Qwen/Qwen2.5-3B-Instruct
+    llm_quant: nf4
+    clf_max_length: 384
+    clf_epochs: 6
+    corpus_subset: null
+    tau: 0.72
+
 embedding:
-  model_id: BAAI/bge-base-en-v1.5
   query_prefix: "Represent this sentence for searching relevant passages: "
-  max_length: 512
-  batch_size: 128
-  dtype: float16
+
 index:
   backend: auto       # faiss_gpu -> faiss_cpu -> torch
   top_k: 10
-paths:
-  corpus_emb: data/processed/corpus_emb.npy
-  corpus_ids: data/processed/corpus_ids.json
