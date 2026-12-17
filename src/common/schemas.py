@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
+
+from pydantic import BaseModel, Field
 
 from src.common.config import load_config
 
-__all__ = ["ClaimLabel", "ClaimRecord", "CorpusDoc", "GoldEvidence", "load_config"]
+__all__ = [
+    "Candidate",
+    "CandidatePool",
+    "ClaimLabel",
+    "ClaimRecord",
+    "CorpusDoc",
+    "GoldEvidence",
+    "load_config",
+]
 
 
 ClaimLabel = Literal["SUPPORT", "REFUTE", "NOINFO"]
@@ -33,3 +43,23 @@ class ClaimRecord(TypedDict):
     id: int
     claim: str
     gold: list[GoldEvidence]
+
+
+class Candidate(BaseModel):
+    """Retrieved evidence candidate from hop-1 vector search or hop-2 graph expansion."""
+
+    doc_id: int
+    title: str
+    abstract: str
+    hop: int = Field(..., ge=1, le=2)
+    retrieval_score: float
+    path: list[str]
+    via: str
+    related_claims: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CandidatePool(BaseModel):
+    """Deduplicated, capped candidate pool returned by 2-hop retrieval."""
+
+    claim: str
+    candidates: list[Candidate]

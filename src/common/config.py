@@ -39,9 +39,21 @@ def load_config(
     paths_cfg.setdefault("corpus_meta", f"data/processed/{active_name}/corpus_emb.meta.json")
     paths_cfg.setdefault("corpus_ids", f"data/processed/{active_name}/corpus_ids.json")
     paths_cfg.setdefault("graph", f"data/processed/{active_name}/graph.pkl")
+    paths_cfg.setdefault("pairs_train", f"data/processed/{active_name}/pairs_train.parquet")
+    paths_cfg.setdefault("pairs_val", f"data/processed/{active_name}/pairs_val.parquet")
     paths_cfg.setdefault("results_dir", f"results/{active_name}")
     paths_cfg.setdefault("retrieval_metrics", f"results/{active_name}/retrieval_metrics.json")
     paths_cfg.setdefault("embedding_bench", f"results/{active_name}/embedding_bench.json")
+    paths_cfg.setdefault("graph_stats", f"results/{active_name}/graph_stats.json")
+    paths_cfg.setdefault("similarity_hist", f"results/{active_name}/similarity_hist.png")
+    paths_cfg.setdefault("hop_uplift", f"results/{active_name}/hop_uplift.json")
+    paths_cfg.setdefault("pair_stats", f"results/{active_name}/pair_stats.json")
     cfg["paths"] = paths_cfg
+
+    graph_cfg = dict(cfg.get("graph", {}))
+    tau_map = graph_cfg.get("tau", {})
+    if isinstance(tau_map, dict) and active_name in tau_map:
+        graph_cfg["tau_active"] = float(tau_map[active_name])
+    cfg["graph"] = graph_cfg
 
     return cfg
