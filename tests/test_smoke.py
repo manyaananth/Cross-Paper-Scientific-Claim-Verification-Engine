@@ -69,3 +69,29 @@ def test_smoke_embed_and_self_retrieve_laptop(tmp_path: Path) -> None:
     assert idx.shape == (8, 1)
     assert np.array_equal(idx[:, 0], np.arange(8))
     assert np.allclose(scores[:, 0], 1.0, atol=1e-3)
+
+
+def test_length_sorted_batching_preserves_order() -> None:
+    cfg = load_config(profile="laptop")
+    emb_cfg = cfg["embedding"]
+    embedder = Embedder(
+        model_id=emb_cfg["model_id"],
+        device="auto",
+        dtype=emb_cfg["dtype"],
+        query_prefix=emb_cfg["query_prefix"],
+    )
+
+    texts = [
+        "Short text.",
+        "A somewhat longer scientific sentence discussing cellular signaling and proliferation.",
+        "Medium length biomedical claim.",
+        "Very long abstract passage " + "word " * 40 + "end.",
+        "Tiny.",
+    ]
+    perm = [3, 0, 4, 1, 2]
+    permuted_texts = [texts[i] for i in perm]
+
+    emb_orig = embedder.embed(texts, batch_size=2, max_length=128, is_query=False, show_progress=False)
+    emb_perm = embedder.embed(permuted_texts, batch_size=2, max_length=128, is_query=False, show_progress=False)
+
+    assert np.allclose(emb_orig[perm], emb_perm, atol=1e-5)
