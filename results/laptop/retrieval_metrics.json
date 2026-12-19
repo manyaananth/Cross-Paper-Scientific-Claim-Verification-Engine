@@ -1,0 +1,28 @@
+{
+  "result": {
+    "recall@1": 0.7819148936170213,
+    "recall@3": 0.8723404255319149,
+    "recall@5": 0.9148936170212766,
+    "recall@10": 0.9521276595744681,
+    "mrr": 0.8376920803782506,
+    "profile": "laptop",
+    "n_claims_evaluated": 188,
+    "n_excluded_no_evidence": 112,
+    "backend": "torch",
+    "model_id": "BAAI/bge-small-en-v1.5"
+  },
+  "hardware": {
+    "gpu_names": null,
+    "total_vram_gb": null,
+    "driver_version": "610.91",
+    "cuda_version": null,
+    "torch_version": "2.15.0+cpu",
+    "python_version": "3.11.9",
+    "cpu_model": "AMD64 Family 25 Model 124 Stepping 0, AuthenticAMD",
+    "logical_cores": 12,
+    "ram_gb": 16.4,
+    "os": "Windows-10-10.0.26300-SP0"
+  },
+  "git": "47fe573",
+  "timestamp": "2026-12-19T01:16:29.883532+00:00"
+}

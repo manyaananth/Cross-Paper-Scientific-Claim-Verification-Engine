@@ -2,9 +2,59 @@
 
 Cross-Paper Scientific Claim Verification Engine on SciFact (`allenai/scifact`).
 
-## Day 1 Findings
+## Phase 1 Results (Laptop Profile — Provisional CPU Baseline)
 
-*(To be updated after Benchmark A and dev retrieval evaluation on the lab GPU / Kaggle.)*
+### What Works
+- **Data & Leakage Guard**: `allenai/scifact` loader (`5,183` corpus docs, `809` train claims, `300` dev claims) with `assert_train_only()` guard and unit tests.
+- **Profiled Embedding & Metadata Guard**: `Embedder` (`BAAI/bge-small-en-v1.5` 384-dim on `laptop`, `BAAI/bge-base-en-v1.5` 768-dim FP16 on `gpu`) with CLS pooling, L2 normalization, length-sorted batching, and `.meta.json` mismatch protection.
+- **Vector Search & Demo**: `VectorIndex` (`faiss_gpu` -> `faiss_cpu` -> `torch` exact IP fallback) and `src.demo` top-3 claim search CLI.
+- **Metrics & Benchmark Harness**: `CudaTimer`, `NvmlSampler`, `save_json()`, `retrieval_eval`, and `embed_bench` (`A1` CPU + `A2–A4` GPU, skipping cleanly with `SKIPPED: no CUDA` when CUDA is unavailable).
+
+### Provisional Retrieval Metrics (`results/laptop/retrieval_metrics.json`)
+Evaluated on all **5,183** corpus abstracts (`BAAI/bge-small-en-v1.5`, `torch` backend, **188** dev claims with gold evidence; **112** no-evidence dev claims excluded):
+
+| Metric | Value |
+| --- | --- |
+| Recall@1 | **78.19%** (`0.7819`) |
+| Recall@3 | **87.23%** (`0.8723`) |
+| Recall@5 | **91.49%** (`0.9149`) |
+| Recall@10 | **95.21%** (`0.9521`) |
+| MRR | **0.8377** |
+
+### Benchmark A: CPU vs GPU Embedding (`results/laptop/embedding_bench.json`)
+
+| Config | Device | Dtype | Batch | Abstracts | Time (s) | Extrapolated 5,183 (s) | Throughput (abs/s) | Peak VRAM | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A1 | CPU | float32 | 32 | 200 (subset) | `11.16 s` | `289.26 s` (`extrapolated`) | `17.92 abs/s` | `0.0 GB` | Measured (`AMD64`, 12 logical cores) |
+| A2 | GPU | float32 | 64 | 5,183 | — | — | — | — | Pending college GPU / Kaggle T4 |
+| A3 | GPU | float16 | 128 | 5,183 | — | — | — | — | Pending college GPU / Kaggle T4 |
+
+### How to Run (Windows PowerShell)
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+
+# 1. Run full test suite
+python -m pytest -q
+
+# 2. Embed full corpus (laptop profile, ~5 min)
+python -m src.embed.embedder --profile laptop --out data/processed/laptop/corpus_emb.npy
+
+# 3. Evaluate dev retrieval (Recall@1/3/5/10, MRR)
+python -m src.bench.retrieval_eval --profile laptop
+
+# 4. Interactive search demo
+python -m src.demo --profile laptop --subset 500 --from-dev 0
+
+# 5. CPU embedding benchmark (subset 200)
+python -m src.bench.embed_bench --only cpu --subset 200 --profile laptop
+```
+
+### Next Phases
+- **Phase 2**: Knowledge graph (`build_graph.py` + `tau` calibration from similarity histogram), 2-hop graph retrieval (`retrieve.py`), hop-2 uplift eval (`hop_uplift.py`), and classifier pair builder (`build_pairs.py`).
+- **Phase 3**: LoRA fine-tuning on `microsoft/deberta-v3-small` with TensorBoard logging (64-pair CPU dry run on laptop, full training on GPU).
+- **Phase 4**: Weighted evidence aggregator, `MockLLM` + `HFLLM` (`Qwen2.5-0.5B-Instruct` on CPU / `Qwen2.5-3B-Instruct` FP16 vs NF4 on GPU), end-to-end `pipeline.verify()`, and 5-tab Streamlit UI.
+- **Phase 5**: `scripts/lab_session.sh` single-pass GPU verification, `eval_e2e.py` ablation (`V0–V3`), and `llm_quant_bench.py`.
 
 ## Repository Structure
 
@@ -50,6 +100,11 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install torch --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
-# Optional FAISS-GPU (fall back to torch if unavailable):
-pip install faiss-gpu-cu12
+pip install -r requirements-gpu.txt
+
+# Phase 1 GPU runs:
+python -m src.embed.embedder --profile gpu --out data/processed/gpu/corpus_emb.npy
+python -m src.bench.embed_bench --only gpu --profile gpu
+python -m src.bench.embed_bench --only cpu --profile gpu
+python -m src.bench.retrieval_eval --profile gpu
 ```

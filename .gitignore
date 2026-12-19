@@ -9,6 +9,7 @@ __pycache__/
 # Data & large artifacts
 data/raw/
 data/processed/**/*.npy
+data/processed/**/*.json
 *.npy
 models/
 checkpoints/
