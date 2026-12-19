@@ -21,13 +21,17 @@ Evaluated on all **5,183** corpus abstracts (`BAAI/bge-small-en-v1.5`, `torch` b
 | Recall@10 | **95.21%** (`0.9521`) |
 | MRR | **0.8377** |
 
-### Benchmark A: CPU vs GPU Embedding (`results/laptop/embedding_bench.json`)
+### Benchmark A: CPU vs GPU Embedding (`BAAI/bge-small-en-v1.5`, `n=200`, `max_length=256`)
 
 | Config | Device | Dtype | Batch | Abstracts | Time (s) | Extrapolated 5,183 (s) | Throughput (abs/s) | Peak VRAM | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A1 | CPU | float32 | 32 | 200 (subset) | `11.16 s` | `289.26 s` (`extrapolated`) | `17.92 abs/s` | `0.0 GB` | Measured (`AMD64`, 12 logical cores) |
-| A2 | GPU | float32 | 64 | 5,183 | — | — | — | — | Pending college GPU / Kaggle T4 |
-| A3 | GPU | float16 | 128 | 5,183 | — | — | — | — | Pending college GPU / Kaggle T4 |
+| A1 | CPU (Laptop `AMD64`, 12 cores) | float32 | 32 | 200 (subset) | `11.16 s` | `289.26 s` (`extrapolated`) | `17.92 abs/s` | `0.0 GB` | Measured (`results/laptop/embedding_bench.json`) |
+| A2 | GPU (**Kaggle T4**, CUDA 13.0) | float32 | 64 | 200 (subset) | `0.828 s` (`±0.002`) | `21.47 s` (`extrapolated`) | `241.41 abs/s` | `0.445 GB` | Measured (Kaggle T4, 3 timed runs) |
+| A3 | GPU (**Kaggle T4**, CUDA 13.0) | float16 | 128 | 200 (subset) | `0.282 s` (`±0.001`) | `7.30 s` (`extrapolated`) | `709.73 abs/s` | `0.365 GB` | Measured (Kaggle T4, 3 timed runs) |
+
+- **Speedup (CPU A1 vs Kaggle T4 FP16 A3)**: **39.6x** (`39.61x`)
+- **Speedup (Kaggle T4 FP32 A2 vs FP16 A3)**: **2.94x** (`2.94x`)
+- **A4 Batch Sweep (Kaggle T4 FP16, `bs=16..256`)**: Peak throughput **`733.37 abs/s`** at **`batch_size=64`** (`0.273 s`, `0.229 GB` peak VRAM). *(Final college lab `gpu` profile runs with `BAAI/bge-base-en-v1.5` on all 5,183 abstracts remain pending.)*
 
 ### How to Run (Windows PowerShell)
 
