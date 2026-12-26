@@ -1,6 +1,13 @@
 seed: 42
 profile: laptop       # switch to 'gpu' at college: python -m ... --profile gpu
 
+use_stubs:
+  embedder: true
+  index: true
+  retriever: true
+  classifier: true
+  llm: true
+
 profiles:
   laptop:
     embedding_model: BAAI/bge-small-en-v1.5   # 33M params, 384-dim, fast on CPU
@@ -43,3 +50,6 @@ pairs:
   seed: 42
   hard_neg_rank_range: [4, 10]
   hard_neg_per_claim: 2
+
+classifier: {}
+verdict: {}
