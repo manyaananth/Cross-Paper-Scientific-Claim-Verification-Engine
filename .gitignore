@@ -8,11 +8,13 @@ __pycache__/
 
 # Data & large artifacts
 data/raw/
-data/processed/**/*.npy
-data/processed/**/*.json
+data/processed/*
+!data/processed/.gitkeep
 *.npy
 models/
-checkpoints/
+checkpoints/*
+!checkpoints/.gitkeep
+!checkpoints/*/adapter_config.json
 runs/**
 !runs/.gitkeep
 logs/*.log
